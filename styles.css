@@ -1041,6 +1041,48 @@ img {
   background: #f5d3d9;
 }
 
+.control-kicker[data-status="connecting"] .live-dot {
+  background: #e8c27a;
+}
+
+.control-kicker[data-status="offline"] .live-dot,
+.control-kicker[data-status="local"] .live-dot {
+  background: #b9a8a5;
+  animation: none;
+}
+
+.control-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-top: 1rem;
+  color: #e3c9c6;
+  font-size: 0.85rem;
+}
+
+.control-who span {
+  margin-right: 0.2rem;
+}
+
+.control-who button {
+  min-height: 2.3rem;
+  padding: 0.3rem 0.85rem;
+  border: 1px solid #f1d8d566;
+  border-radius: 99rem;
+  background: transparent;
+  color: #fff6e7;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.control-who button[aria-pressed="true"] {
+  border-color: #fff6e7;
+  background: #fff6e7;
+  color: var(--forest);
+}
+
 .control-hint {
   margin-top: 1rem;
   color: #c9b3b0;

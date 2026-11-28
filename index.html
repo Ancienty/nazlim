@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#f8f2e8">
   <title>Tanıştığımızdan beri</title>
   <link rel="icon" href="./assets/sakayik-tomurcugu.webp" type="image/webp">
-  <link rel="stylesheet" href="./styles.css?v=3">
-  <script src="./app.js?v=3" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=4">
+  <script src="./app.js?v=4" defer></script>
 </head>
 <body>
   <main class="gate" id="gate">
@@ -151,7 +151,7 @@
     <main class="stubborn" id="inatcilik-sayfasi" data-panel="inatcilik" hidden>
       <section class="control-room" aria-labelledby="stubborn-title">
         <header class="control-head">
-          <p class="control-kicker"><span class="live-dot" aria-hidden="true"></span>Canlı ölçüm</p>
+          <p class="control-kicker" data-status="local"><span class="live-dot" aria-hidden="true"></span><span id="stubborn-live">Canlı ölçüm</span></p>
           <h1 id="stubborn-title" tabindex="-1">İnatçılık <em>Kontrol Merkezi</em></h1>
           <p class="control-intro">Nazlım’ın inat seviyesi buradan takip edilir. Düğmeyi çevir, merkez gerisini kaydeder.</p>
         </header>
@@ -204,7 +204,12 @@
           <button type="button" class="control-button" data-step="10">Biraz inatlaş</button>
           <button type="button" class="control-button control-button-strong" data-set="100">Fabrika ayarı</button>
         </div>
-        <p class="control-hint">Düğmeyi parmağınla ya da fareyle çevir. Klavyede ok tuşları da çalışır.</p>
+        <div class="control-who" role="group" aria-label="Düğmeyi kim çeviriyor?">
+          <span>Düğmeyi çeviren:</span>
+          <button type="button" data-who="Nazlı" aria-pressed="true">Nazlı</button>
+          <button type="button" data-who="Futan" aria-pressed="false">Futan</button>
+        </div>
+        <p class="control-hint">Düğmeyi parmağınla ya da fareyle çevir. Klavyede ok tuşları da çalışır. Değişiklik ikimizde de görünür.</p>
       </section>
 
       <section class="control-log" aria-label="Kayıtlar">

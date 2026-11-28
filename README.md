@@ -4,7 +4,9 @@ Nazlı için hazırlanmış Türkçe bir mektup ve yanında **İnatçılık Kont
 
 ## İnatçılık Kontrol Merkezi
 
-Ortadaki düğme çevrilerek inat seviyesi %0 ile %100 arasında ayarlanır. İlk açılışta seviye %100’dür. Son seviye, son güncelleme tarihi ve son altı ölçüm tarayıcının `localStorage` alanına kaydedilir. Bu yüzden kayıt cihaza ve tarayıcıya özeldir.
+Ortadaki düğme çevrilerek inat seviyesi %0 ile %100 arasında ayarlanır. İlk açılışta seviye %100’dür. Değer, son güncelleme tarihi, kimin çevirdiği ve son altı ölçüm Firebase Realtime Database’te (`inatcilik` kaydı) ortak tutulur. Sayfa açıkken her 4 saniyede bir yeni değer kontrol edilir. Bağlantı yoksa değer `localStorage`’da saklanır ve bağlantı gelince gönderilir. Adres `app.js` içindeki `sharedStoreUrl` sabitindedir.
+
+Veritabanı kuralları yalnızca `inatcilik` kaydına okuma ve yazma izni vermelidir: `{"rules":{"inatcilik":{".read":true,".write":true}}}`. Şifre tarayıcıda kontrol edildiği için siteyi inceleyen biri bu değeri değiştirebilir.
 
 ## Yerel önizleme
 

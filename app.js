@@ -97,6 +97,12 @@ function enableHeart() {
 /* ---------- İnatçılık Kontrol Merkezi ---------- */
 
 const stubbornKey = "nazlim:inatcilik:v1";
+const stubbornWhoKey = "nazlim:inatcilik:kim";
+
+// Paylaşılan kayıt: Firebase Realtime Database REST adresi (GET ile okunur, PUT ile yazılır).
+// Boş kalırsa değer sadece bu cihazda tutulur.
+const sharedStoreUrl = "https://nazlim-4493a-default-rtdb.europe-west1.firebasedatabase.app/inatcilik.json";
+const sharedPollMs = 4000;
 const historyLimit = 6;
 
 const stubbornLevels = [
@@ -169,18 +175,67 @@ function clampValue(value) {
   return Math.min(100, Math.max(0, value));
 }
 
+function normalizeStubbornState(saved) {
+  if (!saved || !Number.isFinite(saved.value)) return null;
+  const history = Array.isArray(saved.history) ? saved.history : Object.values(saved.history ?? {});
+  return {
+    value: clampValue(Math.round(saved.value)),
+    updatedAt: typeof saved.updatedAt === "string" ? saved.updatedAt : null,
+    by: typeof saved.by === "string" ? saved.by : "",
+    history: history
+      .filter((entry) => entry && Number.isFinite(entry.value) && typeof entry.at === "string")
+      .slice(0, historyLimit),
+  };
+}
+
 function readStubbornState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(stubbornKey));
-    if (!saved || !Number.isFinite(saved.value)) return null;
-    return {
-      value: clampValue(Math.round(saved.value)),
-      updatedAt: saved.updatedAt,
-      history: Array.isArray(saved.history) ? saved.history.slice(0, historyLimit) : [],
-    };
+    return normalizeStubbornState(JSON.parse(localStorage.getItem(stubbornKey)));
   } catch {
     return null;
   }
+}
+
+function readWho() {
+  try {
+    return localStorage.getItem(stubbornWhoKey) === "Futan" ? "Futan" : "Nazlı";
+  } catch {
+    return "Nazlı";
+  }
+}
+
+function writeWho(who) {
+  try {
+    localStorage.setItem(stubbornWhoKey, who);
+  } catch {
+    // Seçim sadece bu oturumda kalır.
+  }
+}
+
+const sharedUrl = sharedStoreUrl;
+
+// Combines two histories, newest first, without duplicates.
+function mergeHistory(...lists) {
+  const seen = new Map();
+  for (const entry of lists.flat()) seen.set(`${entry.at}|${entry.value}`, entry);
+  return [...seen.values()]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, historyLimit);
+}
+
+async function fetchSharedState() {
+  const response = await fetch(sharedUrl, { cache: "no-store", headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return normalizeStubbornState(await response.json());
+}
+
+async function pushSharedState(state) {
+  const response = await fetch(sharedUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(state),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
 }
 
 function writeStubbornState(state) {
@@ -208,6 +263,8 @@ function setupStubbornControl() {
   const historyList = document.querySelector("#stubborn-history");
   const historyEmpty = document.querySelector("#stubborn-history-empty");
   const savedFlash = document.querySelector("#stubborn-saved-flash");
+  const liveText = document.querySelector("#stubborn-live");
+  const whoButtons = document.querySelectorAll("[data-who]");
 
   const center = { x: 160, y: 170 };
 
@@ -237,24 +294,49 @@ function setupStubbornControl() {
   }
 
   const stored = readStubbornState();
-  let state = stored ?? { value: 100, updatedAt: null, history: [] };
+  let state = stored ?? { value: 100, updatedAt: null, by: "", history: [] };
   let value = state.value;
   let shownStep = Math.round(value);
   let tween = 0;
   let introPlayed = false;
   let keySaveTimer = 0;
+  let who = readWho();
+  let busy = false; // true while the user is turning the knob
 
-  if (stored?.updatedAt) {
-    const when = new Date(stored.updatedAt);
-    memoryText.innerHTML = "";
-    memoryText.append(
-      "Tekrar hoş geldin Nazlım. En son ",
-      Object.assign(document.createElement("strong"), { textContent: `%${stored.value}${locativeSuffix(stored.value)}` }),
-      ` bırakmıştık. (${formatDate(when)})`,
-    );
-  } else {
-    memoryText.textContent = "İlk ölçüm. İnatçılık, her zamanki gibi maksimum seviyede başlıyor.";
+  function renderMemory(snapshot) {
+    if (snapshot?.updatedAt) {
+      const when = new Date(snapshot.updatedAt);
+      const greeting = who === "Futan" ? "Tekrar hoş geldin Futan." : "Tekrar hoş geldin Nazlım.";
+      memoryText.replaceChildren(
+        `${greeting} En son `,
+        Object.assign(document.createElement("strong"), { textContent: `%${snapshot.value}${locativeSuffix(snapshot.value)}` }),
+        ` bırakmıştık. (${formatDate(when)})`,
+      );
+    } else {
+      memoryText.textContent = "İlk ölçüm. İnatçılık, her zamanki gibi maksimum seviyede başlıyor.";
+    }
   }
+
+  function renderWho() {
+    for (const button of whoButtons) {
+      button.setAttribute("aria-pressed", String(button.dataset.who === who));
+    }
+  }
+
+  function setLive(status) {
+    if (!liveText) return;
+    const labels = {
+      local: "Bu cihazda ölçüm",
+      connecting: "Bağlanıyor…",
+      live: "Canlı bağlantı",
+      offline: "Bağlantı yok, tekrar deneniyor",
+    };
+    liveText.textContent = labels[status];
+    liveText.closest(".control-kicker").dataset.status = status;
+  }
+
+  renderMemory(stored);
+  renderWho();
 
   function render(nextValue) {
     value = clampValue(nextValue);
@@ -302,7 +384,7 @@ function setupStubbornControl() {
       amount.textContent = `%${entry.value}`;
       const name = document.createElement("span");
       name.className = "history-level";
-      name.textContent = levelFor(entry.value).name;
+      name.textContent = entry.by ? `${entry.by} · ${levelFor(entry.value).name}` : levelFor(entry.value).name;
       when.dateTime = entry.at;
       when.textContent = formatDate(new Date(entry.at), shortDateFormatter);
       item.append(amount, name, when);
@@ -312,6 +394,45 @@ function setupStubbornControl() {
   }
 
   let flashTimer = 0;
+  function flash(message) {
+    savedFlash.textContent = message;
+    savedFlash.classList.add("is-visible");
+    window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => savedFlash.classList.remove("is-visible"), 2200);
+  }
+
+  let pendingPush = null;
+  let pushing = false;
+
+  async function flushShared() {
+    if (!sharedUrl || pushing || !pendingPush) return;
+    pushing = true;
+    let snapshot = pendingPush;
+    pendingPush = null;
+    try {
+      const remote = await fetchSharedState().catch(() => null);
+      if (remote?.history?.length) {
+        snapshot = { ...snapshot, history: mergeHistory(snapshot.history, remote.history) };
+        if (snapshot === state || snapshot.updatedAt === state.updatedAt) {
+          state = snapshot;
+          writeStubbornState(state);
+          renderSaved();
+        }
+      }
+      await pushSharedState(snapshot);
+      setLive("live");
+      flash(`Kaydedildi: %${snapshot.value}`);
+    } catch {
+      setLive("offline");
+      flash("Sunucuya ulaşılamadı. Bu cihazda saklandı, sonra tekrar denenecek.");
+      if (!pendingPush) pendingPush = snapshot;
+      window.setTimeout(flushShared, 5000);
+    } finally {
+      pushing = false;
+      if (pendingPush) flushShared();
+    }
+  }
+
   function save() {
     const rounded = Math.round(value);
     if (state.updatedAt && rounded === state.value) return;
@@ -320,15 +441,80 @@ function setupStubbornControl() {
     state = {
       value: rounded,
       updatedAt: now,
-      history: [{ value: rounded, at: now }, ...state.history].slice(0, historyLimit),
+      by: who,
+      history: [{ value: rounded, at: now, by: who }, ...state.history].slice(0, historyLimit),
     };
     const ok = writeStubbornState(state);
     renderSaved();
 
-    savedFlash.textContent = ok ? `Kaydedildi: %${rounded}` : "Bu tarayıcı kaydetmeye izin vermedi.";
-    savedFlash.classList.add("is-visible");
-    window.clearTimeout(flashTimer);
-    flashTimer = window.setTimeout(() => savedFlash.classList.remove("is-visible"), 1800);
+    if (sharedUrl) {
+      pendingPush = state;
+      flushShared();
+    } else {
+      flash(ok ? `Kaydedildi: %${rounded}` : "Bu tarayıcı kaydetmeye izin vermedi.");
+    }
+  }
+
+  // A newer state from the server (the other person turned the knob).
+  function applyRemote(remote, { announce }) {
+    if (!remote?.updatedAt) return;
+    if (state.updatedAt && Date.parse(remote.updatedAt) <= Date.parse(state.updatedAt)) return;
+
+    state = { ...remote, history: mergeHistory(remote.history, state.history) };
+    writeStubbornState(state);
+    renderSaved();
+    if (!busy) animateTo(state.value, 700);
+    if (announce && remote.by && remote.by !== who) {
+      flash(`${remote.by} inatçılığı %${remote.value} yaptı.`);
+    }
+  }
+
+  function connectShared() {
+    if (!sharedUrl) {
+      setLive("local");
+      return;
+    }
+
+    setLive("connecting");
+
+    fetchSharedState()
+      .then((remote) => {
+        setLive("live");
+        if (remote?.updatedAt) {
+          renderMemory(remote);
+          applyRemote(remote, { announce: false });
+        }
+        // This device has a newer value than the server (or the server is empty): send it up.
+        if (state.updatedAt && (!remote?.updatedAt || Date.parse(state.updatedAt) > Date.parse(remote.updatedAt))) {
+          pendingPush = state;
+          flushShared();
+        }
+      })
+      .catch(() => setLive("offline"));
+
+    // Check for the other person's changes every few seconds while the page is open.
+    async function poll() {
+      if (document.hidden || pushing || busy) return;
+      try {
+        const remote = await fetchSharedState();
+        setLive("live");
+        applyRemote(remote, { announce: true });
+      } catch {
+        setLive("offline");
+      }
+    }
+
+    window.setInterval(poll, sharedPollMs);
+    document.addEventListener("visibilitychange", poll);
+    window.addEventListener("focus", poll);
+  }
+
+  for (const button of whoButtons) {
+    button.addEventListener("click", () => {
+      who = button.dataset.who;
+      writeWho(who);
+      renderWho();
+    });
   }
 
   function stopTween() {
@@ -390,6 +576,7 @@ function setupStubbornControl() {
     }
 
     drag = { pointer: event.pointerId, last: angle, startValue: value };
+    busy = true;
     dial.setPointerCapture(event.pointerId);
     dial.classList.add("is-dragging");
     dial.focus({ preventScroll: true });
@@ -412,7 +599,10 @@ function setupStubbornControl() {
     drag = null;
     dial.classList.remove("is-dragging");
     // Let the jump animation finish before saving.
-    window.setTimeout(save, tween ? 280 : 0);
+    window.setTimeout(() => {
+      busy = false;
+      save();
+    }, tween ? 280 : 0);
   }
 
   dial.addEventListener("pointerup", endDrag);
@@ -431,8 +621,12 @@ function setupStubbornControl() {
     event.preventDefault();
     stopTween();
     render(target);
+    busy = true;
     window.clearTimeout(keySaveTimer);
-    keySaveTimer = window.setTimeout(save, 500);
+    keySaveTimer = window.setTimeout(() => {
+      busy = false;
+      save();
+    }, 500);
   });
 
   for (const button of document.querySelectorAll(".control-button")) {
@@ -447,6 +641,7 @@ function setupStubbornControl() {
 
   render(value);
   renderSaved();
+  connectShared();
   window.setInterval(() => {
     if (state.updatedAt) relativeText.textContent = formatRelative(new Date(state.updatedAt));
   }, 30000);
