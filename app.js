@@ -94,18 +94,435 @@ function enableHeart() {
   });
 }
 
+/* ---------- İnatçılık Kontrol Merkezi ---------- */
+
+const stubbornKey = "nazlim:inatcilik:v1";
+const historyLimit = 6;
+
+const stubbornLevels = [
+  { min: 100, name: "Maksimum", mood: "Nazlı modu tamamen açık. Bugün kimse ikna edemez." },
+  { min: 81, name: "Kritik", mood: "Kritik seviye. İkna ekibi yola çıktı." },
+  { min: 61, name: "Ciddi", mood: "Ciddi inat. Yaklaşırken çikolata getirmek şart." },
+  { min: 41, name: "Orta", mood: "Orta inat. Müzakereye açık ama pazarlık zor." },
+  { min: 21, name: "Hafif", mood: "Hafif nazlı. Bir “yaaa” uzaklıkta." },
+  { min: 1, name: "Pamuk", mood: "Pamuk gibi. Ne desen “tamam” diyor." },
+  { min: 0, name: "Sıfır", mood: "İnat sıfır. Sarılma vakti. :)" },
+];
+
+function levelFor(value) {
+  return stubbornLevels.find((level) => value >= level.min);
+}
+
+// Türkçe bulunma eki: %72’de, %40’ta, %30’da ...
+function locativeSuffix(value) {
+  if (value === 0) return "’da";
+  if (value === 100) return "’de";
+  const ones = ["", "de", "de", "te", "te", "te", "da", "de", "de", "da"];
+  const tens = ["", "da", "de", "da", "ta", "de", "ta", "te", "de", "da"];
+  const last = value % 10;
+  return `’${last ? ones[last] : tens[Math.floor(value / 10)]}`;
+}
+
+const dateFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const shortDateFormatter = new Intl.DateTimeFormat("tr-TR", {
+  timeZone: "Europe/Istanbul",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function formatDate(date, formatter = dateFormatter) {
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  const day = [parts.day, parts.month, parts.year].filter(Boolean).join(" ");
+  return `${day}, ${parts.hour}.${parts.minute}`;
+}
+
+const relativeFormatter = new Intl.RelativeTimeFormat("tr", { numeric: "auto" });
+
+function formatRelative(date) {
+  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
+  const steps = [[60, "second"], [60, "minute"], [24, "hour"], [7, "day"], [4.345, "week"], [12, "month"], [Infinity, "year"]];
+  let amount = seconds;
+
+  for (const [size, unit] of steps) {
+    if (Math.abs(amount) < size) {
+      if (unit === "second") return "az önce";
+      return relativeFormatter.format(Math.round(amount), unit);
+    }
+    amount /= size;
+  }
+  return "";
+}
+
+function clampValue(value) {
+  return Math.min(100, Math.max(0, value));
+}
+
+function readStubbornState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(stubbornKey));
+    if (!saved || !Number.isFinite(saved.value)) return null;
+    return {
+      value: clampValue(Math.round(saved.value)),
+      updatedAt: saved.updatedAt,
+      history: Array.isArray(saved.history) ? saved.history.slice(0, historyLimit) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStubbornState(state) {
+  try {
+    localStorage.setItem(stubbornKey, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setupStubbornControl() {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const dial = document.querySelector("#stubborn-dial");
+  const knob = document.querySelector("#knob");
+  const fill = document.querySelector("#dial-fill");
+  const thumb = document.querySelector("#dial-thumb");
+  const valueText = document.querySelector("#knob-value");
+  const levelText = document.querySelector("#stubborn-level");
+  const moodText = document.querySelector("#stubborn-mood");
+  const memoryText = document.querySelector("#stubborn-memory");
+  const savedText = document.querySelector("#stubborn-saved");
+  const updatedText = document.querySelector("#stubborn-updated");
+  const relativeText = document.querySelector("#stubborn-relative");
+  const historyList = document.querySelector("#stubborn-history");
+  const historyEmpty = document.querySelector("#stubborn-history-empty");
+  const savedFlash = document.querySelector("#stubborn-saved-flash");
+
+  const center = { x: 160, y: 170 };
+
+  // Ticks around the arc and grip notches on the knob.
+  const ticks = document.querySelector("#dial-ticks");
+  for (let i = 0; i <= 20; i += 1) {
+    const angle = (-90 + i * 9) * (Math.PI / 180);
+    const inner = i % 5 === 0 ? 146 : 149;
+    const line = document.createElementNS(svgNS, "line");
+    line.setAttribute("x1", center.x + inner * Math.sin(angle));
+    line.setAttribute("y1", center.y - inner * Math.cos(angle));
+    line.setAttribute("x2", center.x + 156 * Math.sin(angle));
+    line.setAttribute("y2", center.y - 156 * Math.cos(angle));
+    if (i % 5 === 0) line.classList.add("major");
+    ticks.append(line);
+  }
+
+  const grip = document.querySelector("#knob-grip");
+  for (let i = 0; i < 36; i += 1) {
+    const angle = i * 10 * (Math.PI / 180);
+    const line = document.createElementNS(svgNS, "line");
+    line.setAttribute("x1", center.x + 76 * Math.sin(angle));
+    line.setAttribute("y1", center.y - 76 * Math.cos(angle));
+    line.setAttribute("x2", center.x + 86 * Math.sin(angle));
+    line.setAttribute("y2", center.y - 86 * Math.cos(angle));
+    grip.append(line);
+  }
+
+  const stored = readStubbornState();
+  let state = stored ?? { value: 100, updatedAt: null, history: [] };
+  let value = state.value;
+  let shownStep = Math.round(value);
+  let tween = 0;
+  let introPlayed = false;
+  let keySaveTimer = 0;
+
+  if (stored?.updatedAt) {
+    const when = new Date(stored.updatedAt);
+    memoryText.innerHTML = "";
+    memoryText.append(
+      "Tekrar hoş geldin Nazlım. En son ",
+      Object.assign(document.createElement("strong"), { textContent: `%${stored.value}${locativeSuffix(stored.value)}` }),
+      ` bırakmıştık. (${formatDate(when)})`,
+    );
+  } else {
+    memoryText.textContent = "İlk ölçüm. İnatçılık, her zamanki gibi maksimum seviyede başlıyor.";
+  }
+
+  function render(nextValue) {
+    value = clampValue(nextValue);
+    const rounded = Math.round(value);
+    const angle = -90 + value * 1.8;
+    const radians = angle * (Math.PI / 180);
+    const level = levelFor(rounded);
+
+    knob.setAttribute("transform", `rotate(${angle} ${center.x} ${center.y})`);
+    fill.style.strokeDasharray = `${value} 100`;
+    thumb.setAttribute("cx", center.x + 130 * Math.sin(radians));
+    thumb.setAttribute("cy", center.y - 130 * Math.cos(radians));
+    valueText.textContent = `%${rounded}`;
+    levelText.textContent = level.name;
+    moodText.textContent = level.mood;
+    dial.dataset.level = level.name;
+    dial.setAttribute("aria-valuenow", rounded);
+    dial.setAttribute("aria-valuetext", `%${rounded}, ${level.name.toLocaleLowerCase("tr")}`);
+
+    if (rounded !== shownStep) {
+      if (Math.floor(rounded / 5) !== Math.floor(shownStep / 5) && dial.classList.contains("is-dragging")) {
+        navigator.vibrate?.(6);
+      }
+      shownStep = rounded;
+    }
+  }
+
+  function renderSaved() {
+    savedText.textContent = `%${state.value}`;
+
+    if (state.updatedAt) {
+      const when = new Date(state.updatedAt);
+      updatedText.textContent = formatDate(when);
+      relativeText.textContent = formatRelative(when);
+    } else {
+      updatedText.textContent = "Henüz yok";
+      relativeText.textContent = "";
+    }
+
+    historyList.replaceChildren(...state.history.map((entry) => {
+      const item = document.createElement("li");
+      const amount = document.createElement("span");
+      const when = document.createElement("time");
+      amount.className = "history-value";
+      amount.textContent = `%${entry.value}`;
+      const name = document.createElement("span");
+      name.className = "history-level";
+      name.textContent = levelFor(entry.value).name;
+      when.dateTime = entry.at;
+      when.textContent = formatDate(new Date(entry.at), shortDateFormatter);
+      item.append(amount, name, when);
+      return item;
+    }));
+    historyEmpty.hidden = state.history.length > 0;
+  }
+
+  let flashTimer = 0;
+  function save() {
+    const rounded = Math.round(value);
+    if (state.updatedAt && rounded === state.value) return;
+
+    const now = new Date().toISOString();
+    state = {
+      value: rounded,
+      updatedAt: now,
+      history: [{ value: rounded, at: now }, ...state.history].slice(0, historyLimit),
+    };
+    const ok = writeStubbornState(state);
+    renderSaved();
+
+    savedFlash.textContent = ok ? `Kaydedildi: %${rounded}` : "Bu tarayıcı kaydetmeye izin vermedi.";
+    savedFlash.classList.add("is-visible");
+    window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => savedFlash.classList.remove("is-visible"), 1800);
+  }
+
+  function stopTween() {
+    window.cancelAnimationFrame(tween);
+    tween = 0;
+  }
+
+  function animateTo(target, duration, from = value) {
+    stopTween();
+    target = clampValue(target);
+
+    if (reducedMotion.matches || duration <= 0) {
+      render(target);
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => {
+      const start = performance.now();
+      const step = (now) => {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - (1 - progress) ** 3;
+        render(from + (target - from) * eased);
+        if (progress < 1) {
+          tween = window.requestAnimationFrame(step);
+        } else {
+          tween = 0;
+          resolve();
+        }
+      };
+      tween = window.requestAnimationFrame(step);
+    });
+  }
+
+  // Pointer rotation: the knob follows the change in angle, so it never jumps across the bottom.
+  function pointerAngle(event) {
+    const box = dial.getBoundingClientRect();
+    const scale = box.width / 320;
+    const cx = box.left + center.x * scale;
+    const cy = box.top + center.y * scale;
+    const dx = event.clientX - cx;
+    const dy = event.clientY - cy;
+    return {
+      angle: Math.atan2(dx, -dy) * (180 / Math.PI),
+      distance: Math.hypot(dx, dy) / scale,
+    };
+  }
+
+  let drag = null;
+
+  dial.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    stopTween();
+    const { angle, distance } = pointerAngle(event);
+
+    // Tapping on the arc jumps straight to that spot.
+    if (distance > 108) {
+      const clamped = Math.max(-90, Math.min(90, angle));
+      animateTo((clamped + 90) / 1.8, 260);
+    }
+
+    drag = { pointer: event.pointerId, last: angle, startValue: value };
+    dial.setPointerCapture(event.pointerId);
+    dial.classList.add("is-dragging");
+    dial.focus({ preventScroll: true });
+    event.preventDefault();
+  });
+
+  dial.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const { angle } = pointerAngle(event);
+    let delta = angle - drag.last;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    drag.last = angle;
+    if (tween) stopTween();
+    render(value + delta / 1.8);
+  });
+
+  function endDrag(event) {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    drag = null;
+    dial.classList.remove("is-dragging");
+    // Let the jump animation finish before saving.
+    window.setTimeout(save, tween ? 280 : 0);
+  }
+
+  dial.addEventListener("pointerup", endDrag);
+  dial.addEventListener("pointercancel", endDrag);
+
+  dial.addEventListener("keydown", (event) => {
+    const steps = {
+      ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10,
+    };
+    let target;
+    if (event.key in steps) target = Math.round(value) + steps[event.key];
+    else if (event.key === "Home") target = 0;
+    else if (event.key === "End") target = 100;
+    else return;
+
+    event.preventDefault();
+    stopTween();
+    render(target);
+    window.clearTimeout(keySaveTimer);
+    keySaveTimer = window.setTimeout(save, 500);
+  });
+
+  for (const button of document.querySelectorAll(".control-button")) {
+    button.addEventListener("click", async () => {
+      const target = button.dataset.set !== undefined
+        ? Number(button.dataset.set)
+        : Math.round(value) + Number(button.dataset.step);
+      await animateTo(target, 450);
+      save();
+    });
+  }
+
+  render(value);
+  renderSaved();
+  window.setInterval(() => {
+    if (state.updatedAt) relativeText.textContent = formatRelative(new Date(state.updatedAt));
+  }, 30000);
+
+  return {
+    // The knob spins up to the saved level the first time the page is shown.
+    playIntro() {
+      if (introPlayed) return;
+      introPlayed = true;
+      if (reducedMotion.matches) return;
+      const target = value;
+      dial.classList.add("is-intro");
+      animateTo(target, 1500, 0).then(() => dial.classList.remove("is-intro"));
+    },
+  };
+}
+
+/* ---------- Sekmeler ---------- */
+
+function setupTabs(focusTitle) {
+  const tabs = document.querySelectorAll(".site-tab");
+  const panels = document.querySelectorAll("[data-panel]");
+  const video = document.querySelector("#nazli-video");
+  const stubborn = setupStubbornControl();
+  let current = null;
+
+  function pageFromHash() {
+    return location.hash === "#inatcilik" ? "inatcilik" : "mektup";
+  }
+
+  function show(page, moveFocus) {
+    if (page === current) return;
+    current = page;
+
+    for (const panel of panels) panel.hidden = panel.dataset.panel !== page;
+    for (const tab of tabs) {
+      if (tab.dataset.page === page) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
+    }
+
+    document.title = page === "inatcilik" ? "İnatçılık Kontrol Merkezi" : "Tanıştığımızdan beri";
+    if (page !== "mektup" && video && !video.paused) video.pause();
+    if (page === "inatcilik") stubborn.playIntro();
+
+    window.scrollTo(0, 0);
+    if (moveFocus) {
+      const title = document.querySelector(page === "inatcilik" ? "#stubborn-title" : "#letter-title");
+      title.focus({ preventScroll: true });
+    }
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener("click", (event) => {
+      event.preventDefault();
+      const page = tab.dataset.page;
+      if (page === current) return;
+      history.replaceState(null, "", `#${page}`);
+      show(page, false);
+    });
+  }
+
+  window.addEventListener("hashchange", () => show(pageFromHash(), true));
+
+  const first = pageFromHash();
+  if (focusTitle && first === "mektup") document.querySelector(".letter").classList.add("letter-entering");
+  if (focusTitle && first === "inatcilik") document.querySelector(".stubborn").classList.add("stubborn-entering");
+  show(first, focusTitle);
+}
+
 function openLetter(focusTitle) {
   const template = document.querySelector("#letter-template");
   gate.replaceWith(document.importNode(template.content, true));
   template.remove();
   startCounter();
   enableHeart();
-
-  if (focusTitle) {
-    document.querySelector(".letter").classList.add("letter-entering");
-    window.scrollTo(0, 0);
-    document.querySelector("#letter-title").focus({ preventScroll: true });
-  }
+  setupTabs(focusTitle);
 }
 
 form.addEventListener("submit", async (event) => {
