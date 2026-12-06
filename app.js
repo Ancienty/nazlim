@@ -659,6 +659,27 @@ function setupStubbornControl() {
   };
 }
 
+/* ---------- 30 Kasım sayacı ---------- */
+
+function startSinceCounter() {
+  const startTime = Date.parse(document.querySelector("#since-date").dateTime);
+  const card = document.querySelector(".since-card");
+  const parts = ["days", "hours", "minutes", "seconds"].map((unit) => document.querySelector(`[data-since="${unit}"]`));
+
+  function update(animateChanges = true) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+    const bounds = card.getBoundingClientRect();
+    const animate = animateChanges && !reducedMotion.matches && !document.hidden
+      && bounds.height > 0 && bounds.bottom > 0 && bounds.top < window.innerHeight;
+    const values = [Math.floor(elapsed / 86400), Math.floor(elapsed / 3600) % 24, Math.floor(elapsed / 60) % 60, elapsed % 60];
+    parts.forEach((element, index) => renderCounterNumber(element, values[index], animate));
+  }
+
+  update(false);
+  window.setInterval(update, 1000);
+  document.addEventListener("visibilitychange", () => update(false));
+}
+
 /* ---------- Sekmeler ---------- */
 
 function setupTabs(focusTitle) {
@@ -666,6 +687,7 @@ function setupTabs(focusTitle) {
   const panels = document.querySelectorAll("[data-panel]");
   const video = document.querySelector("#nazli-video");
   const stubborn = setupStubbornControl();
+  startSinceCounter();
   let current = null;
 
   function pageFromHash() {
