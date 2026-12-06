@@ -663,7 +663,7 @@ function setupStubbornControl() {
 
 function startSinceCounter() {
   const startTime = Date.parse(document.querySelector("#since-date").dateTime);
-  const card = document.querySelector(".since-card");
+  const card = document.querySelector(".since-counter");
   const parts = ["days", "hours", "minutes", "seconds"].map((unit) => document.querySelector(`[data-since="${unit}"]`));
 
   function update(animateChanges = true) {
